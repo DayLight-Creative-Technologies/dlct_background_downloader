@@ -5,8 +5,8 @@ version: 9.5.4+dlct.10
 repository: https://github.com/781flyingdutchman/background_downloader
 
 environment:
-  sdk: ^3.12.0
-  flutter:  '>=3.44.0'
+  sdk: ^3.13.0
+  flutter:  '>=3.47.0'
 
 dependencies:
   flutter:
@@ -18,6 +18,7 @@ dependencies:
   async: ^2.6.0
   mime: ^2.0.0
   collection: ^1.15.0
+  material_ui: ^1.3.0
 
 dev_dependencies:
   flutter_test:

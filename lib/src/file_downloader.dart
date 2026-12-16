@@ -378,7 +378,7 @@ interface class FileDownloader {
   ///
   /// [tasks] cannot be an empty list
   Future<Batch> downloadBatch(
-    final List<DownloadTask> tasks, {
+    List<DownloadTask> tasks, {
     BatchProgressCallback? batchProgressCallback,
     TaskStatusCallback? taskStatusCallback,
     TaskProgressCallback? taskProgressCallback,
@@ -420,7 +420,7 @@ interface class FileDownloader {
   ///
   /// [tasks] cannot be an empty list
   Future<Batch> uploadBatch(
-    final List<UploadTask> tasks, {
+    List<UploadTask> tasks, {
     BatchProgressCallback? batchProgressCallback,
     TaskStatusCallback? taskStatusCallback,
     TaskProgressCallback? taskProgressCallback,
@@ -799,7 +799,7 @@ interface class FileDownloader {
   /// otherwise leaves those running with their prior setting
   Future<bool> requireWiFi(
     RequireWiFi requirement, {
-    final rescheduleRunningTasks = true,
+    rescheduleRunningTasks = true,
   }) => _downloader.requireWiFi(requirement, rescheduleRunningTasks);
 
   /// Returns the current global setting for requiring WiFi

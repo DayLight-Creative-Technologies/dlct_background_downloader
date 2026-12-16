@@ -4,6 +4,8 @@
 * [DLCT Fork] Notifications while the app is in the foreground are posted silently (`setSilent`) instead of cancelled, for regular and group notifications. This replaces dlct.3's suppression, which cancelled the notification and so never showed it after the app was backgrounded. Ported from upstream 9.8.0 `Notifications.kt:776,:900`; the decision is the pure `foregroundDelivery` (`NotificationPolicy.kt`), which has no cancel value.
 * [DLCT Fork] Why: SSK #1705 (media uploads need a real UIDT job) and #1715 (an upload started in-app never showed a notification once backgrounded).
 * Tests: `JobPlanTest` (7), `NotificationPolicyTest` (3).
+* [DLCT Fork] CI fix for Flutter 3.50 (the GitHub runners' stable): the example's Gradle wrapper is 9.3.1 (was 9.1.0) and its AGP 9.1.1 (was 9.0.1; Flutter 3.50 requires AGP 9.1.1 and AGP 9.1 needs Gradle 9.3.1), the minimum Flutter 3.50 requires, which had failed `Native unit tests (Android)` and `Build Android (stable)`/`(beta)`.
+* [DLCT Fork] Migrated to `package:material_ui` (`^1.3.0`; `cupertino_ui ^1.1.0` in the example's integration test). Flutter 3.47 deprecated `package:flutter/material.dart` and `cupertino.dart`, which failed `flutter analyze` with 4 infos; SSK already uses `material_ui`. `lib/src/progress_widget.dart`, the example app and its tests moved wholly to the new package. Under Dart 3.13 the `final` modifier on four parameters in `base_downloader.dart` and `file_downloader.dart` is a parse error and was removed (no behaviour change). **Minimum SDK is now Flutter 3.47 / Dart 3.13** (was 3.44 / 3.12): material_ui requires `flutter: >=3.47.0`, `sdk: ^3.13.0` (pub.dev). The CI `FLUTTER_MIN_SDK` follows.
 
 ## 9.5.4-dlct.9
 

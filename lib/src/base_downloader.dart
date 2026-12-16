@@ -352,7 +352,7 @@ abstract base class BaseDownloader {
   ///
   /// Returns a [Batch] object
   Future<Batch> enqueueAndAwaitBatch(
-    final List<Task> tasks, {
+    List<Task> tasks, {
     BatchProgressCallback? batchProgressCallback,
     TaskStatusCallback? taskStatusCallback,
     TaskProgressCallback? taskProgressCallback,
