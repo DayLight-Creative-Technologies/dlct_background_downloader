@@ -3,6 +3,7 @@ package com.bbflight.background_downloader
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -96,7 +97,7 @@ class GroupNotification(
     private var notifications = ConcurrentHashMap<Task, NotificationType>()
 
     /** NotificationId derived from group name */
-    val notificationId get() = "groupNotification$name".hashCode()
+    val notificationId get() = groupNotificationIdFor(name)
 
     /** Total number of notifications in this group */
     val numTotal get() = notifications.size
@@ -354,7 +355,8 @@ class NotificationReceiver : BroadcastReceiver() {
 object NotificationService {
     var groupNotifications = ConcurrentHashMap<String, GroupNotification>()
 
-    private const val notificationChannelId = "background_downloader"
+    /** The channel of every notification this plugin posts (its name is a string resource) */
+    internal const val notificationChannelId = "background_downloader"
 
     private val mutex = Mutex()
     private val queue = Channel<Unit>(Channel.CONFLATED)
@@ -498,7 +500,28 @@ object NotificationService {
             return
         }
         // need to show a notification
-        taskWorker.notificationId = taskWorker.task.taskId.hashCode()
+        taskWorker.notificationId = taskNotificationId(taskWorker.task)
+        val builder = buildTaskNotification(
+            taskWorker, notificationType, notification, progress, timeRemaining
+        )
+        addToNotificationQueue(taskWorker, notificationType, builder)
+    }
+
+    /**
+     * Builds the notification [notification] of [notificationType] for a task that is not
+     * part of a group: channel, icon, tokens, progress bar and actions.
+     *
+     * Stores the shown progress in [TaskJobContext.notificationProgress]. Shared by
+     * [updateNotification] and [buildUidtStartNotification], so the start notification of a
+     * UIDT job is built exactly as the running notification that replaces it.
+     */
+    private fun buildTaskNotification(
+        taskWorker: TaskJobContext,
+        notificationType: NotificationType,
+        notification: TaskNotification,
+        progress: Double,
+        timeRemaining: Long
+    ): Builder {
         if (!createdNotificationChannel) {
             createNotificationChannel(taskWorker.appContext)
         }
@@ -556,7 +579,7 @@ object NotificationService {
             }
         }
         addNotificationActions(taskWorker, notificationType, builder)
-        addToNotificationQueue(taskWorker, notificationType, builder)
+        return builder
     }
 
     /**
@@ -614,55 +637,8 @@ object NotificationService {
             if (notification == null) {
                 addToNotificationQueue(taskWorker) // removes notification
             } else {
-                // need to show a notification
-                if (!createdNotificationChannel) {
-                    createNotificationChannel(taskWorker.appContext)
-                }
-                val iconDrawable = if (isFinished) {
-                    if (hasError) R.drawable.outline_error_outline_24 else R.drawable.outline_download_done_24
-                } else {
-                    if (taskWorker.task.isDownloadTask()) R.drawable.outline_file_download_24 else R.drawable.outline_file_upload_24
-                }
-                val builder = Builder(
-                    taskWorker.appContext, notificationChannelId
-                ).setPriority(NotificationCompat.PRIORITY_LOW).setSmallIcon(iconDrawable)
-                    .setShowWhen(isFinished)
-                    .setSilent(foregroundDelivery(appIsInForeground(taskWorker.appContext)) == ForegroundDelivery.POST_SILENT)
-                // title and body interpolation of tokens
-                val progress = groupNotification.progress
-                val title = replaceTokens(
-                    notification.title,
-                    taskWorker.task,
-                    progress,
-                    groupNotification = groupNotification
-                )
-                if (title.isNotEmpty()) {
-                    builder.setContentTitle(title)
-                }
-                val body = replaceTokens(
-                    notification.body,
-                    taskWorker.task,
-                    progress,
-                    groupNotification = groupNotification
-                )
-                if (body.isNotEmpty()) {
-                    builder.setContentText(body)
-                }
-                // progress bar
-                val progressBar =
-                    groupNotification.notificationConfig.progressBar && (notification == groupNotification.notificationConfig.running)
-                if (progressBar && progress >= 0) {
-                    if (progress <= 1) {
-                        builder.setProgress(100, (progress * 100).roundToInt(), false)
-                    } else { // > 1 means indeterminate
-                        builder.setProgress(100, 0, true)
-                    }
-                }
-                addGroupNotificationActions(
-                    taskWorker,
-                    notificationType,
-                    groupNotification,
-                    builder
+                val builder = buildGroupNotification(
+                    taskWorker, notificationType, groupNotification, notification, isFinished, hasError
                 )
                 addToNotificationQueue(
                     taskWorker,
@@ -682,6 +658,112 @@ object NotificationService {
                 }
             }
         }
+    }
+
+    /**
+     * Builds the group notification for [groupNotification]: [notification] is the one of
+     * its config that matches its state ([isFinished], [hasError]). Channel, icon, tokens,
+     * progress bar and actions. Shared by [updateGroupNotification] and
+     * [buildUidtStartNotification].
+     */
+    private fun buildGroupNotification(
+        taskWorker: TaskJobContext,
+        notificationType: NotificationType,
+        groupNotification: GroupNotification,
+        notification: TaskNotification,
+        isFinished: Boolean,
+        hasError: Boolean
+    ): Builder {
+        if (!createdNotificationChannel) {
+            createNotificationChannel(taskWorker.appContext)
+        }
+        val iconDrawable = if (isFinished) {
+            if (hasError) R.drawable.outline_error_outline_24 else R.drawable.outline_download_done_24
+        } else {
+            if (taskWorker.task.isDownloadTask()) R.drawable.outline_file_download_24 else R.drawable.outline_file_upload_24
+        }
+        val builder = Builder(
+            taskWorker.appContext, notificationChannelId
+        ).setPriority(NotificationCompat.PRIORITY_LOW).setSmallIcon(iconDrawable)
+            .setShowWhen(isFinished)
+            .setSilent(foregroundDelivery(appIsInForeground(taskWorker.appContext)) == ForegroundDelivery.POST_SILENT)
+        // title and body interpolation of tokens
+        val progress = groupNotification.progress
+        val title = replaceTokens(
+            notification.title,
+            taskWorker.task,
+            progress,
+            groupNotification = groupNotification
+        )
+        if (title.isNotEmpty()) {
+            builder.setContentTitle(title)
+        }
+        val body = replaceTokens(
+            notification.body,
+            taskWorker.task,
+            progress,
+            groupNotification = groupNotification
+        )
+        if (body.isNotEmpty()) {
+            builder.setContentText(body)
+        }
+        // progress bar
+        val progressBar =
+            groupNotification.notificationConfig.progressBar && (notification == groupNotification.notificationConfig.running)
+        if (progressBar && progress >= 0) {
+            if (progress <= 1) {
+                builder.setProgress(100, (progress * 100).roundToInt(), false)
+            } else { // > 1 means indeterminate
+                builder.setProgress(100, 0, true)
+            }
+        }
+        addGroupNotificationActions(
+            taskWorker,
+            notificationType,
+            groupNotification,
+            builder
+        )
+        return builder
+    }
+
+    /**
+     * Builds the notification a UIDT job passes to `JobService.setNotification` in
+     * `onStartJob`, as described by [spec] (see [uidtStartNotification]).
+     *
+     * A task with a running notification gets it, built by the same code as every later
+     * running notification (a group task: the group's). Otherwise it is the minimal
+     * notification: the small icon of a running transfer on the plugin's channel, silent and
+     * ongoing, with no title or text. Never reads the notification permission, and builds
+     * without queueing, so it is safe to call synchronously on the main thread.
+     */
+    fun buildUidtStartNotification(
+        taskWorker: TaskJobContext, spec: UidtStartNotification
+    ): Notification {
+        taskWorker.notificationId = spec.notificationId
+        val running = spec.running
+        val config = taskWorker.notificationConfig
+        val builder = if (running == null) {
+            if (!createdNotificationChannel) {
+                createNotificationChannel(taskWorker.appContext)
+            }
+            Builder(taskWorker.appContext, spec.channelId)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSmallIcon(if (taskWorker.task.isDownloadTask()) R.drawable.outline_file_download_24 else R.drawable.outline_file_upload_24)
+                .setShowWhen(false)
+        } else if (config != null && config.groupNotificationId.isNotEmpty()) {
+            val groupNotification = groupNotifications[config.groupNotificationId]
+                ?: GroupNotification(config.groupNotificationId, config)
+            buildGroupNotification(
+                taskWorker, NotificationType.running, groupNotification, running,
+                isFinished = false, hasError = false
+            )
+        } else {
+            buildTaskNotification(
+                taskWorker, NotificationType.running, running,
+                progress = 2.0, timeRemaining = -1000
+            )
+        }
+        return builder.setOngoing(spec.ongoing).setSilent(spec.silent).build()
     }
 
     /**
@@ -914,7 +996,9 @@ object NotificationService {
                         }
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not set foreground notification: ${e.message}")
-                        taskWorker.runInForeground = false
+                        // a host that always runs in the foreground (UIDT) keeps the flag, see
+                        // [TaskJobContext.alwaysForeground]
+                        taskWorker.runInForeground = taskWorker.alwaysForeground
                         notify(taskWorker.notificationId, androidNotification)
                     }
                 } else {

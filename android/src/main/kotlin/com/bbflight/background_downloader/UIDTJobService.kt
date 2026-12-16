@@ -55,6 +55,11 @@ class UIDTJobService : JobService() {
             }
         }
 
+        // Android 14+ stops the job with an ANR unless setNotification is called within
+        // 10 s of onStartJob: the host provides it itself, before the runner starts, and not
+        // through the optional notification feature.
+        provideStartNotification(jobContext)
+
         val job = CoroutineScope(Dispatchers.IO).launch {
             runner.run()
             Log.d(TaskRunner.TAG, "UIDT JobService finished for taskId ${jobContext.task.taskId}")
@@ -64,6 +69,23 @@ class UIDTJobService : JobService() {
         jobs[params.jobId] = job
 
         return true // Work is still running on background thread
+    }
+
+    /**
+     * Hands JobScheduler the notification the system requires of a user-initiated job
+     * (see [uidtStartNotification]); the runner's later notifications use the same id and
+     * replace it. A failure is logged loudly and the job goes on: the runner's own
+     * notification path may still provide one.
+     */
+    private fun provideStartNotification(jobContext: UIDTJobContext) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        try {
+            val spec = uidtStartNotification(jobContext.task, jobContext.notificationConfig)
+            val notification = NotificationService.buildUidtStartNotification(jobContext, spec)
+            setNotification(jobContext.params, spec.notificationId, notification, spec.endPolicy)
+        } catch (e: Exception) {
+            Log.e(TaskRunner.TAG, "Could not provide the UIDT start notification: $e")
+        }
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
@@ -90,6 +112,8 @@ class UIDTJobService : JobService() {
         override var taskCanResume: Boolean = false
         override var notificationConfigJsonString: String? = null
         override var runInForeground: Boolean = true // UIDT always runs in foreground service
+        override val alwaysForeground: Boolean
+            get() = true
 
         override val appContext: Context
             get() = service.applicationContext
@@ -123,7 +147,9 @@ class UIDTJobService : JobService() {
             notificationType: Int
         ) {
             if (Build.VERSION.SDK_INT >= 34) {
-                service.setNotification(params, notificationId, notification, notificationType)
+                service.setNotification(
+                    params, notificationId, notification, JobService.JOB_END_NOTIFICATION_POLICY_REMOVE
+                )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 service.startForeground(notificationId, notification, notificationType)
             } else {

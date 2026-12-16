@@ -55,6 +55,15 @@ interface TaskJobContext {
 
     // Foreground control
     var runInForeground: Boolean
+
+    /**
+     * True for a host that always runs in the foreground: a UIDT job must show its
+     * notification for its whole life, whatever the transfer's size or notification
+     * config, so [runInForeground] never drops to false. WorkManager workers decide per
+     * task. [TaskRunner.runInForeground] enforces it, so no runner has to remember.
+     */
+    val alwaysForeground: Boolean
+        get() = false
     val isActive: Boolean // maps to !isStopped or Service state
 
     /**
@@ -448,7 +457,7 @@ open class TaskRunner(
     var canRunInForeground = false
     var runInForeground: Boolean
         get() = context.runInForeground
-        set(value) { context.runInForeground = value }
+        set(value) { context.runInForeground = value || context.alwaysForeground }
     private var hasDeliveredResult = false
     val isActive: Boolean
         get() = !hasDeliveredResult && context.isActive
