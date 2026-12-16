@@ -71,7 +71,10 @@ class UIDTJobService : JobService() {
         if (params != null) {
             jobs.remove(params.jobId)?.cancel()
         }
-        return true // Reschedule? If system stopped it, maybe we want to retry?
+        // Never reschedule: the cancel above makes the runner report `failed` to Dart, and
+        // JobScheduler re-running the same task JSON from byte 0 afterwards would restart a
+        // transfer the app resumes itself (the server answers a restarted upload with 409).
+        return false
     }
 
     /**

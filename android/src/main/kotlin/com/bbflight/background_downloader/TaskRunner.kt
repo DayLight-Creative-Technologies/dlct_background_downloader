@@ -507,7 +507,15 @@ open class TaskRunner(
             }
 
             var status = TaskStatus.failed
+            val startedRecord = StartedTaskRecord.forPrefs(prefs)
+            var startRecorded = false
             try {
+                // A task with no retries starts once: a second start (the system re-running
+                // work that was interrupted by process death) sends nothing and fails
+                if (!startedRecord.tryStart(task.taskId, task.retries)) {
+                    throw TaskAlreadyStartedException(task.taskId)
+                }
+                startRecorded = task.retries == 0
                 task = getModifiedTask(
                     context = context.appContext,
                     task = task
@@ -552,6 +560,8 @@ open class TaskRunner(
                         charSet,
                         context.appContext
                     )
+                    // this run reported its status: it is not an interrupted run
+                    if (startRecorded) startedRecord.finish(task.taskId)
                     if (status != TaskStatus.failed || task.retriesRemaining == 0) {
                         // update only if not failed, or no retries remaining
                         context.updateNotification(task, status)

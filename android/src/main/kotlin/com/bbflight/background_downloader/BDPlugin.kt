@@ -972,23 +972,61 @@ class BDPlugin : FlutterPlugin, MethodCallHandler, ActivityAware,
         return null
     }
 
-    /** Returns Task for this taskId, or nil */
+    /**
+     * Returns Task for this taskId, or nil
+     *
+     * Only a live task is returned: one in the holding queue, or one the job system
+     * still has pending or running (see [liveTaskForId]). The persisted task map alone
+     * is not enough, as it still holds a dead task after the app was force-stopped.
+     */
     private suspend fun methodTaskForId(call: MethodCall): String? =
         withContext(defaultScope.coroutineContext) {
             val taskId = call.arguments as String
             Log.v(TAG, "Returning task for taskId $taskId")
             holdingQueue?.stateMutex?.lock()
-            var foundTask = holdingQueue?.taskForId(taskId)
-            if (foundTask == null) {
-                prefsLock.read {
-                    val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                    val tasksMap = getTaskMap(prefs)
-                    foundTask = tasksMap[taskId]
-                }
+            val queued: Task?
+            try {
+                queued = holdingQueue?.taskForId(taskId)
+            } finally {
+                holdingQueue?.stateMutex?.unlock()
             }
-            holdingQueue?.stateMutex?.unlock()
+            val foundTask = liveTaskForId(
+                queued,
+                stored = {
+                    prefsLock.read {
+                        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                        getTaskMap(prefs)[taskId]
+                    }
+                },
+                hasLiveJob = { jobSystemHasLiveJob(taskId) }
+            )
             foundTask?.let { Json.encodeToString(it) }
         }
+
+    /**
+     * True if JobScheduler (the UIDT job id is the taskId's hash code) or WorkManager
+     * (the work tagged `taskId=<taskId>`) has the task pending or running
+     */
+    private suspend fun jobSystemHasLiveJob(taskId: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val jobScheduler =
+                applicationContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            val jobInfo = jobScheduler.getPendingJob(taskId.hashCode())
+            val taskJson = jobInfo?.extras?.getString(TaskWorker.keyTask)
+            if (taskJson != null) {
+                try {
+                    // the job id is a hash: make sure the job is this task's
+                    if (Json.decodeFromString<Task>(taskJson).taskId == taskId) return true
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error decoding task from JobScheduler: $e")
+                }
+            }
+        }
+        val workInfos = withContext(Dispatchers.IO) {
+            WorkManager.getInstance(applicationContext).getWorkInfosByTag("taskId=$taskId").get()
+        }
+        return workInfos.any { !it.state.isFinished }
+    }
 
     /**
      * Marks the taskId for pausing

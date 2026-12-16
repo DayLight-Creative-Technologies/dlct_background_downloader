@@ -104,6 +104,9 @@ jobs:
           test -f "$results/TEST-com.bbflight.background_downloader.JobPlanTest.xml"
           test -f "$results/TEST-com.bbflight.background_downloader.NotificationPolicyTest.xml"
           test -f "$results/TEST-com.bbflight.background_downloader.NotificationProgressTest.xml"
+          test -f "$results/TEST-com.bbflight.background_downloader.UIDTJobServiceTest.xml"
+          test -f "$results/TEST-com.bbflight.background_downloader.StartedTaskRecordTest.xml"
+          test -f "$results/TEST-com.bbflight.background_downloader.TaskLivenessTest.xml"
           grep -h -o 'tests="[0-9]*"' "$results"/TEST-*.xml
 
   # [DLCT] Swift tests for the required-metaData-flag veto. The test package
