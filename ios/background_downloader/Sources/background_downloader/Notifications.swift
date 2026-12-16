@@ -30,6 +30,10 @@ struct NotificationConfig : Codable {
     let progressBar: Bool
     let tapOpensFile: Bool
     let groupNotificationId: String
+    // [DLCT] Android's absolute-progress basis: decoded so the config parses,
+    // unused because iOS shows no progress in a single task's notification
+    let progressBaseBytes: Int64?
+    let progressTotalBytes: Int64?
 }
 
 enum NotificationType : Int {

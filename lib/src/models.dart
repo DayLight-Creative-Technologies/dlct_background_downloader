@@ -512,6 +512,14 @@ final class TaskNotificationConfig {
   final bool tapOpensFile;
   final String groupNotificationId;
 
+  /// [DLCT Fork] Bytes already on the server before this task starts, the
+  /// start of the absolute progress basis. See [progressTotalBytes]
+  final int? progressBaseBytes;
+
+  /// [DLCT Fork] Length in bytes of the whole file this task is part of, the
+  /// end of the absolute progress basis. See [progressBaseBytes]
+  final int? progressTotalBytes;
+
   /// Create notification configuration that determines what notifications are shown,
   /// whether a progress bar is shown (Android only), and whether tapping
   /// the 'complete' notification opens the downloaded file.
@@ -537,6 +545,15 @@ final class TaskNotificationConfig {
   ///    [complete] notification is shown (if configured). If any task in the
   ///    groupNotification fails, the [error] notification is shown.
   ///    The first character of the [groupNotificationId] cannot be '*'.
+  /// [progressBaseBytes] and [progressTotalBytes] ([DLCT Fork], Android only,
+  ///    both or neither) make this task's notification show progress of the
+  ///    whole file when the task sends only its tail, e.g. a resumed TUS
+  ///    upload of bytes [progressBaseBytes, progressTotalBytes). The
+  ///    {progress} token and the progress bar then show
+  ///    (base + taskFraction * (total - base)) / total, clamped to 0..1,
+  ///    instead of the task's own fraction. Both null (the default) leaves
+  ///    the task's own fraction. Ignored on iOS, which shows no progress in
+  ///    notifications, and for group notifications
   TaskNotificationConfig({
     this.taskOrGroup,
     this.running,
@@ -547,6 +564,8 @@ final class TaskNotificationConfig {
     this.progressBar = false,
     this.tapOpensFile = false,
     this.groupNotificationId = '',
+    this.progressBaseBytes,
+    this.progressTotalBytes,
   }) {
     assert(
       running != null ||
@@ -555,6 +574,15 @@ final class TaskNotificationConfig {
           paused != null ||
           canceled != null,
       'At least one notification must be set',
+    );
+    assert(
+      (progressBaseBytes == null) == (progressTotalBytes == null),
+      'progressBaseBytes and progressTotalBytes must be set together',
+    );
+    assert(
+      progressBaseBytes == null ||
+          (progressBaseBytes! >= 0 && progressBaseBytes! <= progressTotalBytes!),
+      'progressBaseBytes must be between 0 and progressTotalBytes',
     );
   }
 
@@ -569,6 +597,8 @@ final class TaskNotificationConfig {
     'progressBar': progressBar,
     'tapOpensFile': tapOpensFile,
     'groupNotificationId': groupNotificationId,
+    'progressBaseBytes': progressBaseBytes,
+    'progressTotalBytes': progressTotalBytes,
   };
 
   @override

@@ -17,6 +17,7 @@ Full detail per release is in [CHANGELOG.md](CHANGELOG.md) (`-dlct.N` entries).
   - iOS `Info.plist`: `<key>BDRequiredMetaDataFlags</key><string>mediaUploads=scrubbedUpload</string>`
 
   See [Required metaData flags](doc/CONFIG.md#required-metadata-flags-dlct-fork) for the exact rules.
+- Per-task notifications can show progress of the whole file when a task sends only its tail (a resumed upload): `configureNotificationForTask(..., progressBaseBytes:, progressTotalBytes:)` (Android; iOS decodes and ignores them). The notification's `{progress}` and progress bar become `(base + taskFraction * (total - base)) / total`; both null (the default) changes nothing.
 - A failure to read the paused-task store no longer prevents `allTasks`, `cancelTasksWithIds`, `taskForId` and `reset` from reaching the native side.
 
 ---

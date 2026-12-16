@@ -76,10 +76,13 @@ class NotificationConfig(
     val canceled: TaskNotification?,
     val progressBar: Boolean,
     val tapOpensFile: Boolean,
-    val groupNotificationId: String
+    val groupNotificationId: String,
+    // [DLCT] absolute-progress basis, see absoluteNotificationProgress
+    val progressBaseBytes: Long? = null,
+    val progressTotalBytes: Long? = null
 ) {
     override fun toString(): String {
-        return "NotificationConfig(running=$running, complete=$complete, error=$error, paused=$paused, progressBar=$progressBar, tapOpensFile=$tapOpensFile, groupNotificationId=$groupNotificationId)"
+        return "NotificationConfig(running=$running, complete=$complete, error=$error, paused=$paused, progressBar=$progressBar, tapOpensFile=$tapOpensFile, groupNotificationId=$groupNotificationId, progressBaseBytes=$progressBaseBytes, progressTotalBytes=$progressTotalBytes)"
     }
 }
 
@@ -511,9 +514,14 @@ object NotificationService {
         ).setPriority(NotificationCompat.PRIORITY_LOW).setSmallIcon(iconDrawable)
             .setShowWhen(notificationType != NotificationType.running)
             .setSilent(foregroundDelivery(appIsInForeground(taskWorker.appContext)) == ForegroundDelivery.POST_SILENT)
-        // use stored progress if notificationType is .paused
+        // use stored progress if notificationType is .paused. The stored value is
+        // already absolute, so only a fresh [progress] goes through the basis
         taskWorker.notificationProgress =
-            if (notificationType == NotificationType.paused) taskWorker.notificationProgress else progress
+            if (notificationType == NotificationType.paused) taskWorker.notificationProgress else absoluteNotificationProgress(
+                progress,
+                taskWorker.notificationConfig?.progressBaseBytes,
+                taskWorker.notificationConfig?.progressTotalBytes
+            )
         // title and body interpolation of {filename}, {progress} and {metadata}
         val title = replaceTokens(
             notification.title,

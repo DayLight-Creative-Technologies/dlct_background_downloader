@@ -850,6 +850,12 @@ interface class FileDownloader {
   /// Actual appearance of notification is dependent on the platform, e.g.
   /// on iOS {progress} is not available and ignored (except for groupNotifications)
   ///
+  /// [DLCT Fork] [progressBaseBytes] and [progressTotalBytes] (Android only,
+  /// both or neither): when the task sends only the tail of a file (a resumed
+  /// upload), pass the bytes already on the server and the whole file's
+  /// length, and {progress} and the progress bar show progress of the whole
+  /// file instead of the task's own fraction. See [TaskNotificationConfig]
+  ///
   /// Returns the [FileDownloader] for easy chaining
   FileDownloader configureNotificationForTask(
     Task task, {
@@ -861,6 +867,8 @@ interface class FileDownloader {
     bool progressBar = false,
     bool tapOpensFile = false,
     String groupNotificationId = '',
+    int? progressBaseBytes,
+    int? progressTotalBytes,
   }) {
     _addOrUpdateTaskNotificationConfig(
       TaskNotificationConfig(
@@ -873,6 +881,8 @@ interface class FileDownloader {
         progressBar: progressBar,
         tapOpensFile: tapOpensFile,
         groupNotificationId: groupNotificationId,
+        progressBaseBytes: progressBaseBytes,
+        progressTotalBytes: progressTotalBytes,
       ),
     );
     return this;
