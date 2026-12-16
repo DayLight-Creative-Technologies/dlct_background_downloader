@@ -101,6 +101,8 @@ jobs:
           results=example/build/background_downloader/test-results/testDebugUnitTest
           test -f "$results/TEST-com.bbflight.background_downloader.RequiredMetaDataFlagsTest.xml"
           test -f "$results/TEST-com.bbflight.background_downloader.HelpersTest.xml"
+          test -f "$results/TEST-com.bbflight.background_downloader.JobPlanTest.xml"
+          test -f "$results/TEST-com.bbflight.background_downloader.NotificationPolicyTest.xml"
           grep -h -o 'tests="[0-9]*"' "$results"/TEST-*.xml
 
   # [DLCT] Swift tests for the required-metaData-flag veto. The test package

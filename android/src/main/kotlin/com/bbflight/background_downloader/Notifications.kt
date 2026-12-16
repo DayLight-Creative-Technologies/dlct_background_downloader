@@ -510,6 +510,7 @@ object NotificationService {
             taskWorker.appContext, notificationChannelId
         ).setPriority(NotificationCompat.PRIORITY_LOW).setSmallIcon(iconDrawable)
             .setShowWhen(notificationType != NotificationType.running)
+            .setSilent(foregroundDelivery(appIsInForeground(taskWorker.appContext)) == ForegroundDelivery.POST_SILENT)
         // use stored progress if notificationType is .paused
         taskWorker.notificationProgress =
             if (notificationType == NotificationType.paused) taskWorker.notificationProgress else progress
@@ -618,6 +619,7 @@ object NotificationService {
                     taskWorker.appContext, notificationChannelId
                 ).setPriority(NotificationCompat.PRIORITY_LOW).setSmallIcon(iconDrawable)
                     .setShowWhen(isFinished)
+                    .setSilent(foregroundDelivery(appIsInForeground(taskWorker.appContext)) == ForegroundDelivery.POST_SILENT)
                 // title and body interpolation of tokens
                 val progress = groupNotification.progress
                 val title = replaceTokens(
@@ -887,19 +889,6 @@ object NotificationService {
                     return
                 }
             }
-            // DLCT: suppress the notification while the host app is in the
-            // foreground — it shows its own in-app progress UI, so a system
-            // notification is redundant and intrusive. A mandatory
-            // foreground-service notification (runInForeground) is never
-            // suppressed; backgrounded tasks (the common case) always notify.
-            // Canceling (rather than skipping) also clears a notification that
-            // was posted while backgrounded once the user returns to the app.
-            if (!taskWorker.runInForeground &&
-                appIsInForeground(taskWorker.appContext)
-            ) {
-                cancel(taskWorker.notificationId)
-                return
-            }
             val androidNotification = builder.build()
             if (taskWorker.runInForeground) {
                 if (notificationType == NotificationType.running && taskWorker.isActive) {
@@ -939,8 +928,9 @@ object NotificationService {
      */
     /**
      * Returns true if the host app currently has a foreground (visible) process.
-     * Used to suppress redundant upload/download notifications while the user is
-     * actively in the app. Dependency-free (ActivityManager importance) and
+     * Used to post upload/download notifications silently (never cancelled or
+     * suppressed) while the user is actively in the app, so they are still
+     * present once the app is backgrounded. Dependency-free (ActivityManager importance) and
      * callable from any thread. A non-foreground-service worker reports
      * IMPORTANCE_SERVICE while backgrounded, so this correctly returns false
      * then; only a visible activity yields IMPORTANCE_FOREGROUND. (DLCT)

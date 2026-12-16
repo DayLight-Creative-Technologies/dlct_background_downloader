@@ -1,3 +1,10 @@
+## 9.5.4-dlct.10
+
+* [DLCT Fork] Real User-Initiated Data Transfer on API 34+: the UIDT job now calls `setUserInitiated(true)` and `setEstimatedNetworkBytes` (the upload file's length for uploads, unknown otherwise), and falls back to WorkManager when `schedule()` does not return `RESULT_SUCCESS` or throws. Ported from upstream 9.8.0 (50af3af) `BDPlugin.kt:508-540`. The condition is the pure `usesUserInitiatedJob` and the estimate the pure `estimatedNetworkBytes` (`JobPlan.kt`). Jobs are not persisted across reboot, as upstream.
+* [DLCT Fork] Notifications while the app is in the foreground are posted silently (`setSilent`) instead of cancelled, for regular and group notifications. This replaces dlct.3's suppression, which cancelled the notification and so never showed it after the app was backgrounded. Ported from upstream 9.8.0 `Notifications.kt:776,:900`; the decision is the pure `foregroundDelivery` (`NotificationPolicy.kt`), which has no cancel value.
+* [DLCT Fork] Why: SSK #1705 (media uploads need a real UIDT job) and #1715 (an upload started in-app never showed a notification once backgrounded).
+* Tests: `JobPlanTest` (7), `NotificationPolicyTest` (3).
+
 ## 9.5.4-dlct.9
 
 * [DLCT Fork] **Correction: CI runs only when dispatched by hand.** The dlct.5 and dlct.7 entries said CI runs the Dart unit tests and the required-metaData-flag veto tests. The jobs exist, but `build.yml`'s push and pull-request triggers have never fired: GitHub keeps a fork's workflows dormant until they are enabled in the Actions tab (SSK gap #859). Every run so far, including the one that tested dlct.8, was started with `gh workflow run build.yml --ref main`. Both entries are corrected above, and `build.yml` now says so at the top. SSK no longer relies on the triggers: its pre-commit gate #76 (`scripts/check_fork_ci_green.py`) fails unless the pinned commit has a completed, successful `build.yml` run in which `Native unit tests (Android)` and `Native unit tests (iOS)` both succeeded.

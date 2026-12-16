@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
+import java.io.File
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
@@ -155,59 +156,69 @@ class BDPlugin : FlutterPlugin, MethodCallHandler, ActivityAware,
             
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val runInForegroundFileSize = prefs.getInt(keyConfigForegroundFileSize, -1)
-            // UIDT (JobScheduler) is used only if task priority is 0 (max priority)
-            // and notificationConfigJsonString is set (required for foreground)
-            // and API level is >= 34 (Upside Down Cake)
-            val useJobScheduler = task.priority == 0 && 
-                                  notificationConfigJsonString != null && 
-                                  Build.VERSION.SDK_INT >= 34
+            // UIDT (JobScheduler) only for priority 0 with a notification config
+            // on API 34+ (see usesUserInitiatedJob); falls back to WorkManager
+            var useJobScheduler = usesUserInitiatedJob(
+                task.priority, notificationConfigJsonString != null, Build.VERSION.SDK_INT
+            )
 
             val taskRequiresWifi = taskRequiresWifi(task)
             if (taskRequiresWifi) {
                 taskIdsRequiringWiFi.add(task.taskId)
             }
 
-            val success: Boolean
+            var success = false
             if (useJobScheduler) {
-                val jobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-                val componentName = ComponentName(context, UIDTJobService::class.java)
-                val extras = PersistableBundle().apply {
-                    putString(TaskWorker.keyTask, taskToJsonString(task))
-                    if (notificationConfigJsonString != null) {
-                        putString(TaskWorker.keyNotificationConfig, notificationConfigJsonString)
+                try {
+                    val jobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                    val componentName = ComponentName(context, UIDTJobService::class.java)
+                    val extras = PersistableBundle().apply {
+                        putString(TaskWorker.keyTask, taskToJsonString(task))
+                        if (notificationConfigJsonString != null) {
+                            putString(TaskWorker.keyNotificationConfig, notificationConfigJsonString)
+                        }
+                        if (resumeData != null) {
+                            putString(TaskWorker.keyResumeDataData, resumeData.data)
+                            putLong(TaskWorker.keyStartByte, resumeData.requiredStartByte)
+                            putString(TaskWorker.keyETag, resumeData.eTag)
+                        }
                     }
-                    if (resumeData != null) {
-                        putString(TaskWorker.keyResumeDataData, resumeData.data)
-                        putLong(TaskWorker.keyStartByte, resumeData.requiredStartByte)
-                        putString(TaskWorker.keyETag, resumeData.eTag)
+
+                    val jobInfoBuilder = JobInfo.Builder(task.taskId.hashCode(), componentName)
+                        .setRequiredNetworkType(if (taskRequiresWifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+                        .setRequiresCharging(false)
+                        .setExtras(extras)
+
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        // A real User-Initiated Data Transfer job (API 34+)
+                        jobInfoBuilder.setUserInitiated(true)
+                        val uploadLength: Long? = if (task.isUploadTask()) {
+                            try {
+                                File(task.filePath(context)).length()
+                            } catch (_: Exception) {
+                                null
+                            }
+                        } else null
+                        val (downloadBytes, uploadBytes) =
+                            estimatedNetworkBytes(task.isUploadTask(), uploadLength)
+                        jobInfoBuilder.setEstimatedNetworkBytes(downloadBytes, uploadBytes)
                     }
+                    // No setMinimumLatency: JobInfo rejects a delay on a user-initiated job
+                    // (UIDT is only used on API 34+), so initialDelayMillis is not applied here.
+                    // UIDT jobs are not persisted across reboot (no setPersisted), as upstream.
+
+                    val result = jobScheduler.schedule(jobInfoBuilder.build())
+                    success = (result == JobScheduler.RESULT_SUCCESS)
+                    if (!success) {
+                        Log.w(TAG, "Unable to schedule JobScheduler job for taskId ${task.taskId}, falling back to WorkManager")
+                        useJobScheduler = false
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Exception scheduling JobScheduler job for taskId ${task.taskId}, falling back to WorkManager", e)
+                    useJobScheduler = false
                 }
-                
-                val jobInfoBuilder = JobInfo.Builder(task.taskId.hashCode(), componentName)
-                    .setRequiredNetworkType(if (taskRequiresWifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
-                    .setRequiresCharging(false)
-                    .setExtras(extras)
-                
-                if (initialDelayMillis > 0) {
-                    jobInfoBuilder.setMinimumLatency(initialDelayMillis)
-                }
-                // JobScheduler will persist tasks across reboots if strictly necessary, 
-                // but WorkManager handles this better. 
-                // However user requested UIDT which implies immediate execution mostly.
-                // We set persisted to true? JobInfo.Builder.setPersisted(true) requires RECEIVE_BOOT_COMPLETED.
-                // WorkManager handles persistence. JobScheduler needs manual handling?
-                // UIDT is mostly for immediate user-initiated transfers.
-                // Let's set persisted to true if we can, but we need the permission.
-                // For now, default to false (not persisted across reboot) unless we add permission.
-                // background_downloader typically expects persistence?
-                // JobScheduler jobs are not persisted by default.
-                
-                val result = jobScheduler.schedule(jobInfoBuilder.build())
-                success = (result == JobScheduler.RESULT_SUCCESS)
-                if (!success) {
-                    Log.w(TAG, "Unable to schedule JobScheduler job for taskId ${task.taskId}")
-                }
-            } else {
+            }
+            if (!useJobScheduler) {
                 // Use WorkManager
                 val dataBuilder = Data.Builder().putString(TaskWorker.keyTask, taskToJsonString(task))
                 if (notificationConfigJsonString != null) {
