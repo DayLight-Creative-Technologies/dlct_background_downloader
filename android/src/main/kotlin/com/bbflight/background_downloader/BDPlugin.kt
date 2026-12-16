@@ -1004,18 +1004,21 @@ class BDPlugin : FlutterPlugin, MethodCallHandler, ActivityAware,
         }
 
     /**
-     * True if JobScheduler (the UIDT job id is the taskId's hash code) or WorkManager
-     * (the work tagged `taskId=<taskId>`) has the task pending or running
+     * True if JobScheduler (a UIDT job carrying this task) or WorkManager (the work
+     * tagged `taskId=<taskId>`) has the task pending or running.
+     *
+     * JobScheduler is read through [JobScheduler.getAllPendingJobs], whose contract
+     * names running jobs ("This includes jobs that are currently started as well as
+     * those that are still waiting to run"); `getPendingJob` documents only "scheduled"
+     * jobs. Each job's task is matched by its own taskId, as the job id is only a hash.
      */
     private suspend fun jobSystemHasLiveJob(taskId: String): Boolean {
         if (Build.VERSION.SDK_INT >= 34) {
             val jobScheduler =
                 applicationContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            val jobInfo = jobScheduler.getPendingJob(taskId.hashCode())
-            val taskJson = jobInfo?.extras?.getString(TaskWorker.keyTask)
-            if (taskJson != null) {
+            for (jobInfo in jobScheduler.allPendingJobs) {
+                val taskJson = jobInfo.extras?.getString(TaskWorker.keyTask) ?: continue
                 try {
-                    // the job id is a hash: make sure the job is this task's
                     if (Json.decodeFromString<Task>(taskJson).taskId == taskId) return true
                 } catch (e: Exception) {
                     Log.e(TAG, "Error decoding task from JobScheduler: $e")
