@@ -1,0 +1,76 @@
+# CodeQL advanced setup (replaces GitHub's default setup; SSK #1897).
+# Template: https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning
+# Languages and query suite match the default setup it replaced: actions, c-cpp, python, swift; suite "default".
+# Swift: macOS runner, autobuild (build-mode none is not supported for Swift), timeout-minutes 30,
+# and it runs only when ios/** changed (push/PR) or on schedule / manual dispatch. Path filtering is done
+# at job level because on.<event>.paths would skip the whole workflow, including the other languages.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  changes:
+    name: Detect ios changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$BASE" ] || echo "$BASE" | grep -qE '^0+$' || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$BASE" "$HEAD" | grep -q '^ios/'; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: matrix.language != 'swift' || needs.changes.outputs.ios == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: actions, build-mode: none, os: ubuntu-latest, timeout: 360 }
+          - { language: c-cpp, build-mode: none, os: ubuntu-latest, timeout: 360 }
+          - { language: python, build-mode: none, os: ubuntu-latest, timeout: 360 }
+          - { language: swift, build-mode: autobuild, os: macos-latest, timeout: 30 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: default
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
