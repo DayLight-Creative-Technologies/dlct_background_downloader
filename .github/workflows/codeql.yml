@@ -3,7 +3,7 @@
 # Languages and query suite match the default setup it replaced: actions, c-cpp, python, swift; suite "default".
 # Swift: macOS runner, autobuild (build-mode none is not supported for Swift), timeout-minutes 30,
 # and it runs only when ios/** changed (push/PR) or on schedule / manual dispatch. Path filtering is done
-# at job level because on.<event>.paths would skip the whole workflow, including the other languages.
+# at job level (the `changes` job gates `analyze-swift`; `matrix` is not usable in a job `if`) because on.<event>.paths would skip the whole workflow, including the other languages.
 name: CodeQL
 
 on:
@@ -47,10 +47,7 @@ jobs:
 
   analyze:
     name: Analyze (${{ matrix.language }})
-    needs: changes
-    if: matrix.language != 'swift' || needs.changes.outputs.ios == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    runs-on: ubuntu-latest
     permissions:
       security-events: write
       packages: read
@@ -59,18 +56,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { language: actions, build-mode: none, os: ubuntu-latest, timeout: 360 }
-          - { language: c-cpp, build-mode: none, os: ubuntu-latest, timeout: 360 }
-          - { language: python, build-mode: none, os: ubuntu-latest, timeout: 360 }
-          - { language: swift, build-mode: autobuild, os: macos-latest, timeout: 30 }
+        language: [actions, c-cpp, python]
     steps:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: none
           queries: default
       - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+
+  analyze-swift:
+    name: Analyze (swift)
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: autobuild
+          queries: default
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:swift"
