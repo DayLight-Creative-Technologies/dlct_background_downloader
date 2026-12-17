@@ -1,6 +1,6 @@
 # CodeQL advanced setup (replaces GitHub's default setup; SSK #1897).
 # Template: https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning
-# Languages and query suite match the default setup it replaced: actions, c-cpp, python, swift; suite "default".
+# Languages match the default setup it replaced (actions, c-cpp, python, swift). No queries input = the default suite, as default setup used.
 # Swift: macOS runner, autobuild (build-mode none is not supported for Swift), timeout-minutes 30,
 # and it runs only when ios/** changed (push/PR) or on schedule / manual dispatch. Path filtering is done
 # at job level (the `changes` job gates `analyze-swift`; `matrix` is not usable in a job `if`) because on.<event>.paths would skip the whole workflow, including the other languages.
@@ -63,7 +63,6 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          queries: default
       - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
@@ -85,7 +84,6 @@ jobs:
         with:
           languages: swift
           build-mode: autobuild
-          queries: default
       - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:swift"
